@@ -1,0 +1,46 @@
+{
+  "name": "imgprintu",
+  "version": "0.1.0",
+  "description": "Synchronous perceptual image hashing (pHash + 4x4 spatial grid) and deduplication for Node.js, powered by Rust",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">= 20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/p4rtridge/imgprintu.git",
+    "directory": "foreign/nodejs"
+  },
+  "keywords": [
+    "phash",
+    "perceptual-hash",
+    "image-deduplication",
+    "image-hashing",
+    "napi-rs",
+    "rust"
+  ],
+  "napi": {
+    "binaryName": "imgprintu",
+    "targets": [
+      "x86_64-unknown-linux-gnu"
+    ]
+  },
+  "scripts": {
+    "artifacts": "napi artifacts",
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "create-npm-dirs": "napi create-npm-dirs",
+    "prepublishOnly": "napi prepublish -t npm",
+    "test": "node --test tests/*.test.mjs",
+    "version": "napi version"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.0.0"
+  }
+}

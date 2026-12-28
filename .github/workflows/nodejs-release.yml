@@ -1,0 +1,136 @@
+name: Node.js Linux x64 CI & npm Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'foreign/nodejs/**'
+      - '.github/workflows/nodejs-release.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'foreign/nodejs/**'
+      - '.github/workflows/nodejs-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (Linux x64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Enable Corepack (Yarn)
+        run: corepack enable
+
+      - name: Verify core Rust crate
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --lib
+
+      - name: Verify Node.js binding Rust crate
+        working-directory: foreign/nodejs
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Install Yarn dependencies
+        working-directory: foreign/nodejs
+        run: yarn install
+
+      - name: Build Linux x64 native addon
+        working-directory: foreign/nodejs
+        run: yarn build
+
+      - name: Run Node.js test suite
+        working-directory: foreign/nodejs
+        run: yarn test
+
+      - name: Upload Linux x64 native binary and generated bindings
+        uses: actions/upload-artifact@v4
+        with:
+          name: imgprintu-linux-x64-gnu
+          path: |
+            foreign/nodejs/imgprintu.linux-x64-gnu.node
+            foreign/nodejs/index.js
+            foreign/nodejs/index.d.ts
+          if-no-files-found: error
+
+  publish:
+    name: Publish imgprintu to npm (Linux x64)
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for npm publishing
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Enable Corepack (Yarn)
+        run: corepack enable
+
+      - name: Install Yarn dependencies
+        working-directory: foreign/nodejs
+        run: yarn install
+
+      - name: Download built Linux x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: imgprintu-linux-x64-gnu
+          path: foreign/nodejs/artifacts
+
+      - name: Prepare npm platform package directories
+        working-directory: foreign/nodejs
+        run: |
+          cp artifacts/index.js index.js
+          cp artifacts/index.d.ts index.d.ts
+          yarn create-npm-dirs
+          yarn artifacts
+          yarn napi prepublish -t npm --skip-optional-publish
+
+      - name: Publish Linux x64 platform package
+        working-directory: foreign/nodejs/npm/linux-x64-gnu
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance
+
+      - name: Publish root imgprintu package
+        working-directory: foreign/nodejs
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --ignore-scripts --access public --provenance

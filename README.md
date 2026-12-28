@@ -149,3 +149,13 @@ Measured against the 6 repository fixtures (`tests/fixtures/image_1.png`–`imag
 | `Threshold::strict()` (`0, 0`) | No (misses JPEG `max_block=2`) | Yes | Yes | Yes |
 | **`Threshold::new(3, 5)`** | **Yes (42/42)** | **Yes (`6>3`, `24>5`)** | **Yes (`6>5`)** | **Yes (`14>3`, `44>5`)** |
 | `Threshold::default()` (`10, 10`) | Yes (42/42) | Yes (`24>10`) | No (`2<=10`, `6<=10`) | Yes (`14>10`, `44>10`) |
+
+## Node.js (npm)
+
+Synchronous Node.js native bindings (`napi-rs`, targeting Linux x64) are published under the **`imgprintu`** package in [`foreign/nodejs`](foreign/nodejs/README.md).
+
+```bash
+yarn add imgprintu
+```
+
+See [foreign/nodejs/README.md](foreign/nodejs/README.md) for the JavaScript/TypeScript API, build commands, and release workflow.

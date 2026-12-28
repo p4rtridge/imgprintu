@@ -1,1 +1,7 @@
 /target
+/foreign/nodejs/target
+/foreign/nodejs/node_modules
+/foreign/nodejs/*.node
+/foreign/nodejs/npm
+/foreign/nodejs/artifacts
+/foreign/nodejs/*.tgz
