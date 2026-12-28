@@ -1,7 +1,8 @@
 # imgprintu
 
-Synchronous Node.js native bindings (`napi-rs`) for the Rust perceptual image hashing and deduplication library (`phash`), combining classic **`pHash.org` 64-bit DCT perceptual hashing** across both the **whole image (`globalHash`)** and a **4×4 spatial grid (`blockHashes`)**.
+Non-blocking async (plus `*Sync`) Node.js native bindings (`napi-rs`) for the Rust perceptual image hashing and deduplication library (`phash`), combining classic **`pHash.org` 64-bit DCT perceptual hashing** across both the **whole image (`globalHash`)** and a **4×4 spatial grid (`blockHashes`)**.
 
+- **Non-blocking by default** — heavy I/O, image decoding, and batch deduplication run on Node.js's libuv thread pool and return Promises with optional `AbortSignal` support; synchronous `*Sync` counterparts are also provided (matching `node:fs`).
 - **Zero runtime npm dependencies** — ships a prebuilt Linux x64 native addon (`imgprintu-linux-x64-gnu`).
 - **Plain, JSON-serializable objects** — 64-bit hashes are represented as 16-character lowercase zero-padded hexadecimal strings so fingerprints can be stored directly in JSON, SQLite, or Redis.
 - **Bit-exact Rust parity** — wraps the core Rust crate directly.
@@ -25,12 +26,12 @@ npm install imgprintu
 ### 1. Standalone 64-bit pHash & Hamming distance
 
 ```ts
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { hammingDistance, phashFromBytes, phashFromPath } from 'imgprintu'
 
-const h1 = phashFromPath('image_1.png') // e.g. "9a3f..." (16-char hex)
-const h2 = phashFromBytes(readFileSync('image_2.png'))
-const dist = hammingDistance(h1, h2) // 0..=64
+const h1 = await phashFromPath('image_1.png') // e.g. "9a3f..." (16-char hex)
+const h2 = await phashFromBytes(await readFile('image_2.png'))
+const dist = hammingDistance(h1, h2) // 0..=64 (O(1) sync)
 ```
 
 ### 2. Global + 4×4 spatial fingerprint & pairwise comparison
@@ -43,8 +44,11 @@ import {
   maxBlockDistance,
 } from 'imgprintu'
 
-const fp1 = fingerprintFromPath('image_1.png')
-const fp2 = fingerprintFromPath('image_2.png')
+// Runs concurrently on the libuv thread pool without blocking the event loop
+const [fp1, fp2] = await Promise.all([
+  fingerprintFromPath('image_1.png'),
+  fingerprintFromPath('image_2.png'),
+])
 
 // Plain JSON-serializable object: { globalHash: string, blockHashes: string[] }
 const cached = JSON.stringify(fp1)
@@ -62,7 +66,7 @@ console.log(blockDistances(fp1, fp2)) // 16 per-tile Hamming distances
 console.log(maxBlockDistance(fp1, fp2)) // 24
 ```
 
-### 3. Batch deduplication (read-only)
+### 3. Batch deduplication (read-only) & `AbortSignal`
 
 ```ts
 import {
@@ -71,9 +75,11 @@ import {
   deduplicatePaths,
 } from 'imgprintu'
 
-const report = deduplicatePaths(
+const controller = new AbortController()
+const report = await deduplicatePaths(
   ['image_1.png', 'image_1_q85.jpg', 'image_2.png'],
   { maxGlobalDistance: 3, maxBlockDistance: 5 },
+  controller.signal, // optional AbortSignal to cancel queued work
 )
 
 console.log(report.duplicateGroups)
@@ -82,9 +88,26 @@ console.log(report.unique)
 // ['image_2.png']
 ```
 
-Also available:
-- `deduplicateBytes(items, threshold?)` — accepts `{ id: string, bytes: Buffer | Uint8Array }[]`
-- `deduplicateFingerprints(items, threshold?)` — accepts `{ id: string, fingerprint: ImageFingerprint }[]`
+### 4. Full API summary
+
+**Async defaults (Promise, libuv thread pool, optional trailing `signal?: AbortSignal`):**
+- `phashFromPath(path, signal?)` / `phashFromBytes(bytes, signal?)`
+- `fingerprintFromPath(path, signal?)` / `fingerprintFromBytes(bytes, signal?)`
+- `deduplicatePaths(paths, threshold?, signal?)`
+- `deduplicateBytes(items, threshold?, signal?)` — accepts `{ id: string, bytes: Buffer | Uint8Array }[]`
+- `deduplicateFingerprints(items, threshold?, signal?)` — accepts `{ id: string, fingerprint: ImageFingerprint }[]`
+
+**Synchronous counterparts (`*Sync`, for CLIs or dedicated `worker_threads`):**
+- `phashFromPathSync(path)` / `phashFromBytesSync(bytes)`
+- `fingerprintFromPathSync(path)` / `fingerprintFromBytesSync(bytes)`
+- `deduplicatePathsSync(paths, threshold?)`
+- `deduplicateBytesSync(items, threshold?)`
+- `deduplicateFingerprintsSync(items, threshold?)`
+
+**O(1) synchronous helpers:**
+- `hammingDistance(a, b)`
+- `blockDistances(a, b)` / `maxBlockDistance(a, b)`
+- `compareFingerprints(a, b, threshold?)`
 - `defaultThreshold()` — returns `{ maxGlobalDistance: 6, maxBlockDistance: 7 }`
 - `strictThreshold()` — returns `{ maxGlobalDistance: 0, maxBlockDistance: 0 }`
 

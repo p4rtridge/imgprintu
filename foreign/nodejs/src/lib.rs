@@ -1,9 +1,16 @@
 mod convert;
+mod tasks;
 
-use napi::bindgen_prelude::{Error, Result, Uint8Array, Uint8ArraySlice};
+use std::path::PathBuf;
+
+use napi::bindgen_prelude::{AbortSignal, AsyncTask, Error, Result, Uint8Array, Uint8ArraySlice};
 use napi_derive::napi;
 
 use crate::convert::{format_dedup_error, parse_hex_hash, to_rust_fingerprint, to_rust_threshold};
+use crate::tasks::{
+    DeduplicateBytesTask, DeduplicateFingerprintsTask, DeduplicatePathsTask,
+    FingerprintFromBytesTask, FingerprintFromPathTask, PhashFromBytesTask, PhashFromPathTask,
+};
 
 #[napi(object)]
 #[derive(Clone, Debug)]
@@ -55,14 +62,14 @@ pub struct DedupReport {
     pub unique: Vec<String>,
 }
 
-fn from_rust_fingerprint(fp: &phash::ImageFingerprint) -> ImageFingerprint {
+pub(crate) fn from_rust_fingerprint(fp: &phash::ImageFingerprint) -> ImageFingerprint {
     ImageFingerprint {
         global_hash: fp.global_hash().to_hex(),
         block_hashes: fp.block_hashes().iter().map(phash::PHash::to_hex).collect(),
     }
 }
 
-fn convert_fingerprint(fp: &ImageFingerprint) -> Result<phash::ImageFingerprint> {
+pub(crate) fn convert_fingerprint(fp: &ImageFingerprint) -> Result<phash::ImageFingerprint> {
     to_rust_fingerprint(&fp.global_hash, &fp.block_hashes).map_err(Error::from_reason)
 }
 
@@ -70,7 +77,7 @@ fn convert_threshold(threshold: Option<Threshold>) -> phash::Threshold {
     to_rust_threshold(threshold.map(|t| (t.max_global_distance, t.max_block_distance)))
 }
 
-fn from_rust_report<Id: Into<String>>(report: phash::DedupReport<Id>) -> DedupReport {
+pub(crate) fn from_rust_report<Id: Into<String>>(report: phash::DedupReport<Id>) -> DedupReport {
     DedupReport {
         duplicate_groups: report
             .duplicate_groups
@@ -84,6 +91,31 @@ fn from_rust_report<Id: Into<String>>(report: phash::DedupReport<Id>) -> DedupRe
         unique: report.unique.into_iter().map(Into::into).collect(),
     }
 }
+
+pub(crate) fn from_rust_path_report(report: phash::DedupReport<PathBuf>) -> DedupReport {
+    DedupReport {
+        duplicate_groups: report
+            .duplicate_groups
+            .into_iter()
+            .map(|g| DuplicateGroup {
+                items: g
+                    .items
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
+                max_global_distance: g.max_global_distance,
+                max_block_distance: g.max_block_distance,
+            })
+            .collect(),
+        unique: report
+            .unique
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    }
+}
+
+// --- O(1) synchronous helpers ---
 
 #[napi]
 pub fn default_threshold() -> Threshold {
@@ -104,38 +136,10 @@ pub fn strict_threshold() -> Threshold {
 }
 
 #[napi]
-pub fn phash_from_path(path: String) -> Result<String> {
-    phash::PHash::from_path(&path)
-        .map(|h| h.to_hex())
-        .map_err(|err| Error::from_reason(format_dedup_error(err)))
-}
-
-#[napi]
-pub fn phash_from_bytes(bytes: Uint8ArraySlice) -> Result<String> {
-    phash::PHash::from_bytes(&bytes)
-        .map(|h| h.to_hex())
-        .map_err(|err| Error::from_reason(format_dedup_error(err)))
-}
-
-#[napi]
 pub fn hamming_distance(a: String, b: String) -> Result<u32> {
     let ha = parse_hex_hash(&a).map_err(Error::from_reason)?;
     let hb = parse_hex_hash(&b).map_err(Error::from_reason)?;
     Ok(ha.hamming_distance(&hb))
-}
-
-#[napi]
-pub fn fingerprint_from_path(path: String) -> Result<ImageFingerprint> {
-    phash::ImageFingerprint::from_path(&path)
-        .map(|fp| from_rust_fingerprint(&fp))
-        .map_err(|err| Error::from_reason(format_dedup_error(err)))
-}
-
-#[napi]
-pub fn fingerprint_from_bytes(bytes: Uint8ArraySlice) -> Result<ImageFingerprint> {
-    phash::ImageFingerprint::from_bytes(&bytes)
-        .map(|fp| from_rust_fingerprint(&fp))
-        .map_err(|err| Error::from_reason(format_dedup_error(err)))
 }
 
 #[napi]
@@ -168,34 +172,138 @@ pub fn compare_fingerprints(
     })
 }
 
+// --- Async default APIs (libuv thread pool, optional AbortSignal) ---
+
 #[napi]
-pub fn deduplicate_paths(paths: Vec<String>, threshold: Option<Threshold>) -> Result<DedupReport> {
-    let report = phash::deduplicate_paths(&paths, convert_threshold(threshold))
-        .map_err(|err| Error::from_reason(format_dedup_error(err)))?;
-    Ok(DedupReport {
-        duplicate_groups: report
-            .duplicate_groups
-            .into_iter()
-            .map(|g| DuplicateGroup {
-                items: g
-                    .items
-                    .into_iter()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect(),
-                max_global_distance: g.max_global_distance,
-                max_block_distance: g.max_block_distance,
-            })
-            .collect(),
-        unique: report
-            .unique
-            .into_iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect(),
-    })
+pub fn phash_from_path(path: String, signal: Option<AbortSignal>) -> AsyncTask<PhashFromPathTask> {
+    AsyncTask::with_optional_signal(PhashFromPathTask { path }, signal)
+}
+
+#[napi]
+pub fn phash_from_bytes(
+    bytes: Uint8ArraySlice,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<PhashFromBytesTask> {
+    AsyncTask::with_optional_signal(
+        PhashFromBytesTask {
+            bytes: bytes.to_vec(),
+        },
+        signal,
+    )
+}
+
+#[napi]
+pub fn fingerprint_from_path(
+    path: String,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<FingerprintFromPathTask> {
+    AsyncTask::with_optional_signal(FingerprintFromPathTask { path }, signal)
+}
+
+#[napi]
+pub fn fingerprint_from_bytes(
+    bytes: Uint8ArraySlice,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<FingerprintFromBytesTask> {
+    AsyncTask::with_optional_signal(
+        FingerprintFromBytesTask {
+            bytes: bytes.to_vec(),
+        },
+        signal,
+    )
+}
+
+#[napi]
+pub fn deduplicate_paths(
+    paths: Vec<String>,
+    threshold: Option<Threshold>,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<DeduplicatePathsTask> {
+    AsyncTask::with_optional_signal(
+        DeduplicatePathsTask {
+            paths,
+            threshold: convert_threshold(threshold),
+        },
+        signal,
+    )
 }
 
 #[napi]
 pub fn deduplicate_bytes(
+    items: Vec<ByteItem>,
+    threshold: Option<Threshold>,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<DeduplicateBytesTask> {
+    let owned_items = items
+        .into_iter()
+        .map(|item| (item.id, item.bytes.as_ref().to_vec()))
+        .collect();
+    AsyncTask::with_optional_signal(
+        DeduplicateBytesTask {
+            items: owned_items,
+            threshold: convert_threshold(threshold),
+        },
+        signal,
+    )
+}
+
+#[napi]
+pub fn deduplicate_fingerprints(
+    items: Vec<FingerprintItem>,
+    threshold: Option<Threshold>,
+    signal: Option<AbortSignal>,
+) -> AsyncTask<DeduplicateFingerprintsTask> {
+    AsyncTask::with_optional_signal(
+        DeduplicateFingerprintsTask {
+            items,
+            threshold: convert_threshold(threshold),
+        },
+        signal,
+    )
+}
+
+// --- Synchronous counterparts (*Sync) ---
+
+#[napi]
+pub fn phash_from_path_sync(path: String) -> Result<String> {
+    phash::PHash::from_path(&path)
+        .map(|h| h.to_hex())
+        .map_err(|err| Error::from_reason(format_dedup_error(err)))
+}
+
+#[napi]
+pub fn phash_from_bytes_sync(bytes: Uint8ArraySlice) -> Result<String> {
+    phash::PHash::from_bytes(&bytes)
+        .map(|h| h.to_hex())
+        .map_err(|err| Error::from_reason(format_dedup_error(err)))
+}
+
+#[napi]
+pub fn fingerprint_from_path_sync(path: String) -> Result<ImageFingerprint> {
+    phash::ImageFingerprint::from_path(&path)
+        .map(|fp| from_rust_fingerprint(&fp))
+        .map_err(|err| Error::from_reason(format_dedup_error(err)))
+}
+
+#[napi]
+pub fn fingerprint_from_bytes_sync(bytes: Uint8ArraySlice) -> Result<ImageFingerprint> {
+    phash::ImageFingerprint::from_bytes(&bytes)
+        .map(|fp| from_rust_fingerprint(&fp))
+        .map_err(|err| Error::from_reason(format_dedup_error(err)))
+}
+
+#[napi]
+pub fn deduplicate_paths_sync(
+    paths: Vec<String>,
+    threshold: Option<Threshold>,
+) -> Result<DedupReport> {
+    let report = phash::deduplicate_paths(&paths, convert_threshold(threshold))
+        .map_err(|err| Error::from_reason(format_dedup_error(err)))?;
+    Ok(from_rust_path_report(report))
+}
+
+#[napi]
+pub fn deduplicate_bytes_sync(
     items: Vec<ByteItem>,
     threshold: Option<Threshold>,
 ) -> Result<DedupReport> {
@@ -209,7 +317,7 @@ pub fn deduplicate_bytes(
 }
 
 #[napi]
-pub fn deduplicate_fingerprints(
+pub fn deduplicate_fingerprints_sync(
     items: Vec<FingerprintItem>,
     threshold: Option<Threshold>,
 ) -> Result<DedupReport> {

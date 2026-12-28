@@ -152,7 +152,7 @@ Measured against the 6 repository fixtures (`tests/fixtures/image_1.png`–`imag
 
 ## Node.js (npm)
 
-Synchronous Node.js native bindings (`napi-rs`, targeting Linux x64) are published under the **`imgprintu`** package in [`foreign/nodejs`](foreign/nodejs/README.md).
+Non-blocking async (plus `*Sync`) Node.js native bindings (`napi-rs`, targeting Linux x64) are published under the **`imgprintu`** package in [`foreign/nodejs`](foreign/nodejs/README.md).
 
 ```bash
 yarn add imgprintu

@@ -24,11 +24,17 @@ export interface Comparison {
   maxBlockDistance: number
 }
 
-export declare function deduplicateBytes(items: Array<ByteItem>, threshold?: Threshold | undefined | null): DedupReport
+export declare function deduplicateBytes(items: Array<ByteItem>, threshold?: Threshold | undefined | null, signal?: AbortSignal | undefined | null): Promise<DedupReport>
 
-export declare function deduplicateFingerprints(items: Array<FingerprintItem>, threshold?: Threshold | undefined | null): DedupReport
+export declare function deduplicateBytesSync(items: Array<ByteItem>, threshold?: Threshold | undefined | null): DedupReport
 
-export declare function deduplicatePaths(paths: Array<string>, threshold?: Threshold | undefined | null): DedupReport
+export declare function deduplicateFingerprints(items: Array<FingerprintItem>, threshold?: Threshold | undefined | null, signal?: AbortSignal | undefined | null): Promise<DedupReport>
+
+export declare function deduplicateFingerprintsSync(items: Array<FingerprintItem>, threshold?: Threshold | undefined | null): DedupReport
+
+export declare function deduplicatePaths(paths: Array<string>, threshold?: Threshold | undefined | null, signal?: AbortSignal | undefined | null): Promise<DedupReport>
+
+export declare function deduplicatePathsSync(paths: Array<string>, threshold?: Threshold | undefined | null): DedupReport
 
 export interface DedupReport {
   duplicateGroups: Array<DuplicateGroup>
@@ -43,9 +49,13 @@ export interface DuplicateGroup {
   maxBlockDistance: number
 }
 
-export declare function fingerprintFromBytes(bytes: Uint8Array): ImageFingerprint
+export declare function fingerprintFromBytes(bytes: Uint8Array, signal?: AbortSignal | undefined | null): Promise<ImageFingerprint>
 
-export declare function fingerprintFromPath(path: string): ImageFingerprint
+export declare function fingerprintFromBytesSync(bytes: Uint8Array): ImageFingerprint
+
+export declare function fingerprintFromPath(path: string, signal?: AbortSignal | undefined | null): Promise<ImageFingerprint>
+
+export declare function fingerprintFromPathSync(path: string): ImageFingerprint
 
 export interface FingerprintItem {
   id: string
@@ -61,9 +71,13 @@ export interface ImageFingerprint {
 
 export declare function maxBlockDistance(a: ImageFingerprint, b: ImageFingerprint): number
 
-export declare function phashFromBytes(bytes: Uint8Array): string
+export declare function phashFromBytes(bytes: Uint8Array, signal?: AbortSignal | undefined | null): Promise<string>
 
-export declare function phashFromPath(path: string): string
+export declare function phashFromBytesSync(bytes: Uint8Array): string
+
+export declare function phashFromPath(path: string, signal?: AbortSignal | undefined | null): Promise<string>
+
+export declare function phashFromPathSync(path: string): string
 
 export declare function strictThreshold(): Threshold
 
