@@ -2,11 +2,6 @@
 name = "phash"
 version = "0.1.0"
 edition = "2024"
-default-run = "phash"
 
 [dependencies]
 image = "0.25"
-
-[[bin]]
-name = "generate_fixtures"
-path = "tests/fixtures/generate.rs"
