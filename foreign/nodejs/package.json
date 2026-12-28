@@ -10,7 +10,7 @@
     "README.md"
   ],
   "engines": {
-    "node": ">= 20.0.0"
+    "node": ">= 24.15.0"
   },
   "repository": {
     "type": "git",

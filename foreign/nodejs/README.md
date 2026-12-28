@@ -10,7 +10,7 @@ Non-blocking async (plus `*Sync`) Node.js native bindings (`napi-rs`) for the Ru
 
 ## Requirements
 
-- **Node.js:** `>= 20.0.0`
+- **Node.js:** `>= 24.15.0`
 - **Prebuilt target:** Linux x64 (`x86_64-unknown-linux-gnu`)
 
 ## Installation
