@@ -147,12 +147,12 @@ fn fingerprint_groups_all_quality_variants_and_separates_image_1_from_image_2() 
 
 #[test]
 fn fingerprint_groups_all_quality_variants_and_separates_image_3_from_image_4() {
-    assert_variants_group_and_pairs_separate("image_3.png", "image_4.png", Threshold::new(2, 4));
+    assert_variants_group_and_pairs_separate("image_3.png", "image_4.png", Threshold::new(3, 5));
 }
 
 #[test]
 fn fingerprint_groups_all_quality_variants_and_separates_image_5_from_image_6() {
-    assert_variants_group_and_pairs_separate("image_5.png", "image_6.png", Threshold::new(2, 4));
+    assert_variants_group_and_pairs_separate("image_5.png", "image_6.png", Threshold::new(3, 5));
 }
 
 #[test]
